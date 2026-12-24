@@ -146,10 +146,10 @@ function openCard({ll,tags:t}){
     const x=document.createElement('button');x.textContent=MODES[mode].name;
     x.onclick=()=>route(ll,b.textContent,mode);go.append(x);
   }
-  const g=document.createElement('a'),name=t.name||t['name:uk']||t['name:ru'],at=ll.lat.toFixed(6)+','+ll.lng.toFixed(6);
-  g.textContent='Открыть в Google';g.target='_blank';g.rel='noopener';
-  g.href=name?`https://www.google.com/maps/search/${encodeURIComponent(name)}/@${at},18z`:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(at)}`;
-  go.append(g);
+  const name=t.name||t['name:uk']||t['name:ru'],at=ll.lat.toFixed(6)+','+ll.lng.toFixed(6);
+  const link=(text,url)=>{const g=document.createElement('a');g.textContent=text;g.href='https://www.google.com/maps/search/'+url;g.target='_blank';g.rel='noopener';go.append(g)};
+  if(name)link('Фото и отзывы в Google',`${encodeURIComponent(name)}/@${at},18z`);
+  link('Точное место в Google','?api=1&query='+encodeURIComponent(at));
   d.append(go);
   pop?.remove();
   pop=new maplibregl.Popup({offset:16,maxWidth:'300px',closeOnClick:false,focusAfterOpen:false,padding:{top:70,bottom:90,left:10,right:10}}).setLngLat(ll).setDOMContent(d).addTo(map);
