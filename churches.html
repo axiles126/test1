@@ -57,7 +57,7 @@ const map=L.map('map',{zoomControl:false}).setView([50.4501,30.5234],13);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 const icon=L.divIcon({className:'ch',iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-12],html:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#111" stroke="currentColor"/><path d="M13 5v16M8 10h10" stroke="currentColor" stroke-width="2.5"/></svg>'});
 const seen=new Map();
-let me=null,dot=null,ring=null,follow=true,loaded=null,ctl=null,timer=0,gpsErr='';
+let me=null,dot=null,ring=null,follow=true,loaded=null,ctl=null,timer=0,gpsErr='определяю место…';
 
 const dist=m=>m<1000?Math.round(m)+' м':(m/1000).toFixed(1)+' км';
 const setFollow=v=>{follow=v;btn.classList.toggle('on',v&&!!me)};
@@ -81,15 +81,15 @@ const MODES={
   car:{name:'На авто',urls:['https://routing.openstreetmap.de/routed-car','https://router.project-osrm.org']}
 };
 const rt=document.getElementById('rt'),rtText=rt.querySelector('span');
-let line=null,rctl=null;
+let line=null,rctl=null,wait=null;
 const mins=s=>{const m=Math.max(1,Math.round(s/60));return m<60?m+' мин':Math.floor(m/60)+' ч '+m%60+' мин'};
-function clearRoute(){rctl?.abort();line?.remove();line=null;rt.hidden=true}
+function clearRoute(){wait=null;rctl?.abort();line?.remove();line=null;rt.hidden=true}
 rt.querySelector('button').onclick=clearRoute;
-async function route(to,name,mode){
+async function route(to,name,mode,from=me){
   clearRoute();map.closePopup();rt.hidden=false;
-  if(!me){rtText.textContent='Для маршрута нужно ваше местоположение: включите геолокацию и нажмите «Где я»';return}
+  if(!from){wait=[to,name,mode];rtText.textContent='Место не определено. Нажмите на карте точку, откуда идти или ехать';return}
   rtText.textContent='Строю маршрут…';
-  const my=rctl=new AbortController(),from=me;
+  const my=rctl=new AbortController();
   const path=`/route/v1/driving/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
   for(const base of MODES[mode].urls){
     const c=new AbortController(),stop=()=>c.abort(),t=setTimeout(stop,15000);
@@ -110,6 +110,7 @@ async function route(to,name,mode){
   }
   rtText.textContent='Сервер маршрутов не ответил, попробуйте ещё раз';
 }
+map.on('click',e=>{if(wait)route(...wait,e.latlng)});
 function count(){
   const b=map.getBounds();let n=0,near=Infinity;
   for(const m of seen.values()){const p=m.getLatLng();if(b.contains(p))n++;if(me)near=Math.min(near,me.distanceTo(p))}
@@ -164,19 +165,23 @@ function onPos(p){
   setFollow(follow);
   if(follow)first?map.setView(me,15):map.panTo(me);
   if(loaded?.contains(map.getBounds()))count();
+  if(wait)route(...wait);
 }
 function onErr(e){
-  gpsErr=e.code===1?'нет доступа к геолокации':'местоположение не найдено';
-  if(!me)load();
+  if(me)return;
+  gpsErr=e.code===1?'разрешите геолокацию в настройках сайта':'место не найдено, включите GPS';
+  load();
 }
 let watch=null;
 function locate(){
   if(!navigator.geolocation)return onErr({code:2});
   if(watch!==null)navigator.geolocation.clearWatch(watch);
+  navigator.geolocation.getCurrentPosition(p=>{if(!me)onPos(p)},()=>{},{enableHighAccuracy:false,maximumAge:300000,timeout:15000});
   watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
 }
 btn.onclick=()=>{setFollow(true);if(me)map.setView(me,Math.max(map.getZoom(),15));locate()};
 locate();
+setTimeout(()=>{if(!me&&!seen.size)load()},2500);
 
 const inst=document.getElementById('inst');let installEvt=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;inst.hidden=false});
