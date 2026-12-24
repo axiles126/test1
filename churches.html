@@ -4,43 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Церкви рядом</title>
-<meta name="theme-color" content="#0b0b0b">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="churches.webmanifest">
 <link rel="icon" href="churches-192.png">
 <link rel="apple-touch-icon" href="churches-192.png">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css">
 <style>
-html,body,#map{margin:0;height:100%;background:#0b0b0b}
-body,.leaflet-container{font:14px/1.45 monospace;color:#ddd}
-#top{position:fixed;z-index:1000;top:10px;left:10px;right:10px}
-#me,#inst{position:fixed;z-index:1000;bottom:34px;height:48px;padding:0 16px}
-#bar,#rt,#me,#inst,.go button{background:#111;border:1px solid #333;color:#ddd;font:14px/1.4 monospace}
+:root{--ink:#173a5e;--line:#b9c6d3;--blue:#0a62d0}
+html,body,#map{margin:0;height:100%;background:#eef2f5}
+body,button,.maplibregl-map{font:700 15px/1.4 monospace;color:var(--ink)}
+#top{position:fixed;z-index:10;top:10px;left:10px;right:10px}
+#bar,#rt,#btns button,.go button{background:#fff;border:1px solid var(--line);color:var(--ink)}
 #bar,#rt{padding:9px 12px}
-#rt{display:flex;align-items:center;gap:10px;margin-top:6px;padding-block:0;padding-right:0;border-color:#4af}
+#rt{display:flex;align-items:center;gap:10px;margin-top:6px;padding-block:0;padding-right:0;border-color:var(--blue)}
 #rt span{flex:1;padding:9px 0;overflow-wrap:anywhere}
-#rt button{width:48px;height:44px;border:0;background:none;color:#ddd;font:20px monospace}
+#rt button{width:48px;height:44px;border:0;background:none;font-size:22px}
 [hidden]{display:none!important}
-#me{right:10px}
-#inst{left:10px}
+#btns{position:fixed;z-index:10;left:10px;right:10px;bottom:34px;display:flex;gap:8px;pointer-events:none}
+#btns button{height:48px;padding:0 14px;pointer-events:auto}
+#me{margin-left:auto}
+#me.on{border-color:var(--blue);color:var(--blue)}
+.dot{width:16px;height:16px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 1px var(--blue)}
+.maplibregl-popup-content{padding:12px 34px 12px 14px;border:1px solid var(--line);border-radius:0;box-shadow:none}
+.maplibregl-popup-close-button{width:32px;height:32px;font-size:20px;color:var(--ink)}
 .go{display:flex;gap:8px;margin-top:10px}
-.go button{height:44px;padding:0 12px;border-color:#4af}
-#me.on{border-color:#4af;color:#4af}
-.leaflet-tile-pane{filter:invert(.86) hue-rotate(180deg) grayscale(.5) brightness(1.35)}
-.ch{color:#ffd24a}
-.ch svg{display:block;width:26px;height:26px}
-.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#111;color:#ddd;border:1px solid #333;border-radius:0;box-shadow:none}
-.leaflet-container .leaflet-control-attribution{background:#111c;color:#888}
-.leaflet-control-attribution a{color:#aaa}
+.go button{height:44px;padding:0 12px;border-color:var(--blue);color:var(--blue)}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div id="top"><div id="bar" role="status">Определяю местоположение…</div><div id="rt" role="status" hidden><span></span><button aria-label="Убрать маршрут">×</button></div></div>
-<button id="inst" hidden>Установить</button>
-<button id="me">Где я</button>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<div id="top"><div id="bar" role="status">Открываю карту…</div><div id="rt" role="status" hidden><span></span><button aria-label="Убрать маршрут">×</button></div></div>
+<div id="btns"><button id="inst" hidden>Установить</button><button id="me">Где я</button><button id="north" hidden>На север</button></div>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
 <script>
 {
+const mine=[document.currentScript.textContent,document.querySelector('style').textContent];
 const overpass=([s,w,n,e])=>`[out:json][timeout:25][bbox:${[s,w,n,e]}];(nwr[amenity=place_of_worship][religion=christian];nwr[amenity=place_of_worship][!religion][building~"^(church|cathedral|chapel)$"];);out center tags;`;
 const postpass=([s,w,n,e])=>`SELECT osm_type,osm_id,tags,ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE tags->>'amenity'='place_of_worship' AND (tags->>'religion'='christian' OR (tags->>'religion' IS NULL AND tags->>'building' IN ('church','cathedral','chapel'))) AND geom && ST_MakeEnvelope(${[w,s,e,n]},4326)`;
 const fromOverpass=j=>j.elements.map(e=>({id:e.type[0]+e.id,lat:(e.center||e).lat,lon:(e.center||e).lon,tags:e.tags||{}}));
@@ -50,70 +48,60 @@ const API=[
   ['https://overpass.private.coffee/api/interpreter',overpass,fromOverpass],
   ['https://overpass-api.de/api/interpreter',overpass,fromOverpass]
 ];
-const MIN_ZOOM=12;
+const MIN_ZOOM=11,STYLE='https://tiles.openfreemap.org/styles/liberty';
 const DENOM={orthodox:'православная',ukrainian_orthodox:'православная',russian_orthodox:'православная',greek_catholic:'греко-католическая',ukrainian_greek_catholic:'греко-католическая',catholic:'католическая',roman_catholic:'римо-католическая',protestant:'протестантская',baptist:'баптистская',pentecostal:'пятидесятническая',evangelical:'евангельская',lutheran:'лютеранская',seventh_day_adventist:'адвентистская',armenian_apostolic:'армянская апостольская'};
-const bar=document.getElementById('bar'),btn=document.getElementById('me');
-const map=L.map('map',{zoomControl:false}).setView([50.4501,30.5234],13);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
-const icon=L.divIcon({className:'ch',iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-12],html:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#111" stroke="currentColor"/><path d="M13 5v16M8 10h10" stroke="currentColor" stroke-width="2.5"/></svg>'});
+const $=id=>document.getElementById(id),bar=$('bar'),btn=$('me'),north=$('north'),rt=$('rt'),rtText=rt.querySelector('span');
 const seen=new Map();
-let me=null,dot=null,ring=null,follow=true,loaded=null,ctl=null,timer=0,gpsErr='определяю место…';
+let map,me=null,acc=0,dot=null,follow=true,loaded=null,ctl=null,timer=0,gpsErr='определяю место…',pop=null;
+const FC=features=>({type:'FeatureCollection',features});
+const feat=(type,coordinates,properties={})=>({type:'Feature',properties,geometry:{type,coordinates}});
+const put=(id,fc)=>map.getSource(id)?.setData(fc);
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(sessionStorage.getItem(k));sessionStorage.setItem(k,JSON.stringify(v))}catch{return null}};
 
 const dist=m=>m<1000?Math.round(m)+' м':(m/1000).toFixed(1)+' км';
-const setFollow=v=>{follow=v;btn.classList.toggle('on',v&&!!me)};
-
-function popup(t,ll){
-  const d=document.createElement('div'),b=document.createElement('b');
-  b.textContent=t['name:ru']||t.name||t['name:uk']||'Без названия';
-  d.append(b);
-  const sub=[DENOM[t.denomination]||t.denomination,me&&dist(me.distanceTo(ll))+' от вас'].filter(Boolean).join(' · ');
-  if(sub){const s=document.createElement('div');s.textContent=sub;d.append(s)}
-  const go=document.createElement('div');go.className='go';
-  for(const mode of ['foot','car']){
-    const x=document.createElement('button');x.textContent=MODES[mode].name;
-    x.onclick=()=>route(ll,b.textContent,mode);go.append(x);
-  }
-  d.append(go);
-  return d;
-}
-const MODES={
-  foot:{name:'Пешком',urls:['https://routing.openstreetmap.de/routed-foot']},
-  car:{name:'На авто',urls:['https://routing.openstreetmap.de/routed-car','https://router.project-osrm.org']}
-};
-const rt=document.getElementById('rt'),rtText=rt.querySelector('span');
-let line=null,rctl=null,wait=null;
 const mins=s=>{const m=Math.max(1,Math.round(s/60));return m<60?m+' мин':Math.floor(m/60)+' ч '+m%60+' мин'};
-function clearRoute(){wait=null;rctl?.abort();line?.remove();line=null;rt.hidden=true}
-rt.querySelector('button').onclick=clearRoute;
-async function route(to,name,mode,from=me){
-  clearRoute();map.closePopup();rt.hidden=false;
-  if(!from){wait=[to,name,mode];rtText.textContent='Место не определено. Нажмите на карте точку, откуда идти или ехать';return}
-  rtText.textContent='Строю маршрут…';
-  const my=rctl=new AbortController();
-  const path=`/route/v1/driving/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
-  for(const base of MODES[mode].urls){
-    const c=new AbortController(),stop=()=>c.abort(),t=setTimeout(stop,15000);
-    my.signal.addEventListener('abort',stop);
-    try{
-      const res=await fetch(base+path,{signal:c.signal}),j=await res.json();
-      if(my.signal.aborted)return;
-      if(j.code==='NoRoute'){rtText.textContent='Дороги до этой церкви не нашлось';return}
-      if(j.code!=='Ok')throw Error(j.code);
-      const w=j.routes[0];
-      line=L.polyline([from,...w.geometry.coordinates.map(([x,y])=>[y,x]),to],{color:'#4af',weight:5,opacity:.9,interactive:false}).addTo(map);
-      rtText.textContent=`${name} · ${MODES[mode].name.toLowerCase()} · ${dist(w.distance)} · ${mins(w.duration)}`;
-      setFollow(false);
-      map.fitBounds(line.getBounds(),{paddingTopLeft:[30,130],paddingBottomRight:[30,100],maxZoom:17});
-      return;
-    }catch(e){if(my.signal.aborted)return}
-    finally{clearTimeout(t)}
+const setFollow=v=>{follow=v;btn.classList.toggle('on',v&&!!me)};
+const box=()=>{const b=map.getBounds();return[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()]};
+const inside=(a,b)=>!!a&&a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
+
+// ---- карта: векторная, надписи жирные и на местном языке; запасной вариант — картинки OSM
+async function getStyle(){
+  try{
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+    const r=await fetch(STYLE,{signal:c.signal});
+    if(!r.ok)throw Error(r.status);
+    const st=await r.json();clearTimeout(t);
+    for(const l of st.layers){
+      if(l.type!=='symbol'||!l.layout?.['text-field'])continue;
+      l.layout['text-font']=['Noto Sans Bold'];
+      if(JSON.stringify(l.layout['text-field']).includes('name'))l.layout['text-field']=['get','name'];
+    }
+    return st;
+  }catch{
+    return{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© OpenStreetMap'}},layers:[{id:'osm',type:'raster',source:'osm'}]};
   }
-  rtText.textContent='Сервер маршрутов не ответил, попробуйте ещё раз';
 }
-map.on('click',e=>{if(wait)route(...wait,e.latlng)});
+function crossIcon(){
+  const c=document.createElement('canvas');c.width=c.height=84;
+  const x=c.getContext('2d');
+  x.beginPath();x.arc(42,42,37,0,7);x.fillStyle='#a3222b';x.fill();x.lineWidth=6;x.strokeStyle='#fff';x.stroke();
+  x.fillStyle='#fff';x.fillRect(38,18,8,48);x.fillRect(27,30,30,8);
+  return x.getImageData(0,0,84,84);
+}
+function addLayers(){
+  for(const id of ['acc','route','ch'])map.addSource(id,{type:'geojson',data:FC([])});
+  map.addLayer({id:'acc',type:'fill',source:'acc',paint:{'fill-color':'#0a62d0','fill-opacity':.12}});
+  const layout={'line-cap':'round','line-join':'round'};
+  map.addLayer({id:'route0',type:'line',source:'route',layout,paint:{'line-color':'#fff','line-width':10}});
+  map.addLayer({id:'route',type:'line',source:'route',layout,paint:{'line-color':'#0a62d0','line-width':6}});
+  map.addImage('cross',crossIcon(),{pixelRatio:3});
+  map.addLayer({id:'ch',type:'symbol',source:'ch',layout:{'icon-image':'cross','icon-allow-overlap':true,'icon-ignore-placement':true}});
+}
+
+// ---- церкви
 function count(){
   const b=map.getBounds();let n=0,near=Infinity;
-  for(const m of seen.values()){const p=m.getLatLng();if(b.contains(p))n++;if(me)near=Math.min(near,me.distanceTo(p))}
+  for(const c of seen.values()){if(b.contains(c.ll))n++;if(me)near=Math.min(near,me.distanceTo(c.ll))}
   bar.textContent='Церквей на экране: '+n+(near<Infinity?' · ближайшая '+dist(near):'')+(gpsErr?' · '+gpsErr:'');
 }
 async function ask(url,q,signal){
@@ -129,42 +117,85 @@ async function ask(url,q,signal){
 }
 async function load(){
   if(map.getZoom()<MIN_ZOOM){ctl?.abort();bar.textContent='Приблизьте карту, чтобы увидеть церкви';return}
-  const view=map.getBounds();
-  if(loaded?.contains(view)){count();return}
+  const v=box();
+  if(inside(loaded,v)){count();return}
   ctl?.abort();
-  const my=ctl=new AbortController(),area=view.pad(.4);
-  const box=[area.getSouth(),area.getWest(),area.getNorth(),area.getEast()].map(x=>+x.toFixed(5));
+  const my=ctl=new AbortController(),dy=(v[2]-v[0])*.4,dx=(v[3]-v[1])*.4;
+  const area=[v[0]-dy,v[1]-dx,v[2]+dy,v[3]+dx].map(x=>+x.toFixed(5));
   bar.textContent='Ищу церкви…';
   for(const [url,query,parse] of API){
     try{
-      const els=parse(await ask(url,query(box),my.signal));
+      const els=parse(await ask(url,query(area),my.signal));
       if(my.signal.aborted)return;
-      for(const e of els){
-        if(seen.has(e.id)||e.lat==null)continue;
-        const m=L.marker([e.lat,e.lon],{icon}).addTo(map);
-        m.bindPopup(()=>popup(e.tags,m.getLatLng()));
-        seen.set(e.id,m);
-      }
+      for(const e of els)if(e.lat!=null)seen.set(e.id,{ll:new maplibregl.LngLat(e.lon,e.lat),tags:e.tags});
+      put('ch',FC([...seen].map(([id,c])=>feat('Point',c.ll.toArray(),{id}))));
       loaded=area;count();return;
     }catch(e){if(my.signal.aborted)return}
   }
-  bar.textContent='Сервер OpenStreetMap не ответил, повторю через 15 с';
+  bar.textContent='Сервер с церквями не ответил, повторю через 15 с';
   clearTimeout(timer);timer=setTimeout(load,15000);
 }
-map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(load,500)});
-map.on('dragstart',()=>setFollow(false));
+function openCard({ll,tags:t}){
+  const d=document.createElement('div'),b=document.createElement('div');
+  b.textContent=t['name:ru']||t.name||t['name:uk']||'Без названия';d.append(b);
+  const sub=[DENOM[t.denomination]||t.denomination,me&&dist(me.distanceTo(ll))+' от вас'].filter(Boolean).join(' · ');
+  if(sub){const s=document.createElement('div');s.textContent=sub;d.append(s)}
+  const go=document.createElement('div');go.className='go';
+  for(const mode of ['foot','car']){
+    const x=document.createElement('button');x.textContent=MODES[mode].name;
+    x.onclick=()=>route(ll,b.textContent,mode);go.append(x);
+  }
+  d.append(go);
+  pop?.remove();
+  pop=new maplibregl.Popup({offset:16,maxWidth:'300px',closeOnClick:false,focusAfterOpen:false,padding:{top:70,bottom:90,left:10,right:10}}).setLngLat(ll).setDOMContent(d).addTo(map);
+}
 
+// ---- маршрут
+const MODES={
+  foot:{name:'Пешком',urls:['https://routing.openstreetmap.de/routed-foot']},
+  car:{name:'На авто',urls:['https://routing.openstreetmap.de/routed-car','https://router.project-osrm.org']}
+};
+let rctl=null,wait=null;
+function clearRoute(){wait=null;rctl?.abort();put('route',FC([]));rt.hidden=true}
+rt.querySelector('button').onclick=clearRoute;
+async function route(to,name,mode,from=me){
+  clearRoute();pop?.remove();rt.hidden=false;
+  if(!from){wait=[to,name,mode];rtText.textContent='Место не определено. Нажмите на карте точку, откуда идти или ехать';return}
+  rtText.textContent='Строю маршрут…';
+  const my=rctl=new AbortController();
+  const path=`/route/v1/driving/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
+  for(const base of MODES[mode].urls){
+    const c=new AbortController(),stop=()=>c.abort(),t=setTimeout(stop,15000);
+    my.signal.addEventListener('abort',stop);
+    try{
+      const res=await fetch(base+path,{signal:c.signal}),j=await res.json();
+      if(my.signal.aborted)return;
+      if(j.code==='NoRoute'){rtText.textContent='Дороги до этой церкви не нашлось';return}
+      if(j.code!=='Ok')throw Error(j.code);
+      const w=j.routes[0],line=[from.toArray(),...w.geometry.coordinates,to.toArray()];
+      put('route',FC([feat('LineString',line)]));
+      rtText.textContent=`${name} · ${MODES[mode].name.toLowerCase()} · ${dist(w.distance)} · ${mins(w.duration)}`;
+      setFollow(false);
+      const b=new maplibregl.LngLatBounds();line.forEach(p=>b.extend(p));
+      map.fitBounds(b,{padding:{top:140,bottom:100,left:40,right:40},maxZoom:16,bearing:map.getBearing()});
+      return;
+    }catch(e){if(my.signal.aborted)return}
+    finally{clearTimeout(t)}
+  }
+  rtText.textContent='Сервер маршрутов не ответил, попробуйте ещё раз';
+}
+
+// ---- местоположение
 function onPos(p){
   const first=!me;gpsErr='';
-  me=L.latLng(p.coords.latitude,p.coords.longitude);
-  if(!dot){
-    ring=L.circle(me,{radius:1,color:'#4af',weight:1,fillOpacity:.08,interactive:false}).addTo(map);
-    dot=L.circleMarker(me,{radius:8,color:'#fff',weight:2,fillColor:'#4af',fillOpacity:1,interactive:false}).addTo(map);
-  }
-  dot.setLatLng(me);ring.setLatLng(me).setRadius(p.coords.accuracy);
+  me=new maplibregl.LngLat(p.coords.longitude,p.coords.latitude);acc=p.coords.accuracy;
+  if(!dot){const e=document.createElement('div');e.className='dot';dot=new maplibregl.Marker({element:e}).setLngLat(me).addTo(map)}
+  dot.setLngLat(me);
+  const ry=acc/111320,rx=ry/Math.cos(me.lat*Math.PI/180);
+  put('acc',FC([feat('Polygon',[Array.from({length:49},(_,i)=>[me.lng+rx*Math.cos(i*Math.PI/24),me.lat+ry*Math.sin(i*Math.PI/24)])])]));
   setFollow(follow);
-  if(follow)first?map.setView(me,15):map.panTo(me);
-  if(loaded?.contains(map.getBounds()))count();
+  if(follow)first?map.jumpTo({center:me,zoom:14}):map.easeTo({center:me});
+  if(inside(loaded,box()))count();
   if(wait)route(...wait);
 }
 function onErr(e){
@@ -179,28 +210,15 @@ function locate(){
   navigator.geolocation.getCurrentPosition(p=>{if(!me)onPos(p)},()=>{},{enableHighAccuracy:false,maximumAge:300000,timeout:15000});
   watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
 }
-btn.onclick=()=>{setFollow(true);if(me)map.setView(me,Math.max(map.getZoom(),15));locate()};
-{
-  let v=null;try{v=JSON.parse(sessionStorage.getItem('view'));sessionStorage.removeItem('view')}catch{}
-  if(v){map.setView([v[0],v[1]],v[2]);follow=v[3]}
-}
-locate();
-setTimeout(()=>{if(!me&&!seen.size)load()},2500);
 
-const inst=document.getElementById('inst');let installEvt=null;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;inst.hidden=false});
-addEventListener('appinstalled',()=>{inst.hidden=true});
-inst.onclick=async()=>{inst.hidden=true;await installEvt?.prompt();installEvt=null};
-// автообновление: новая версия на сервере -> перезагрузка с тем же видом карты
-const store=(k,v)=>{try{if(v===undefined)return JSON.parse(sessionStorage.getItem(k));sessionStorage.setItem(k,JSON.stringify(v))}catch{return null}};
-const mine=[document.currentScript.textContent,document.querySelector('style').textContent];
+// ---- обновление: новая версия на сервере -> перезагрузка с тем же видом карты
 async function checkUpdate(){
   if(document.hidden||!rt.hidden)return;
   try{
     const res=await fetch('churches.html',{cache:'no-cache'}),fresh=await res.text();
     if(!res.ok||!fresh.includes('</html>')||mine.every(x=>fresh.includes(x))||store('tried')===fresh||!rt.hidden)return;
     store('tried',fresh);
-    const c=map.getCenter();store('view',[c.lat,c.lng,map.getZoom(),follow]);
+    if(map){const c=map.getCenter();store('view2',[c.lng,c.lat,map.getZoom(),follow,map.getBearing()])}
     location.reload();
   }catch{}
 }
@@ -208,6 +226,40 @@ document.addEventListener('visibilitychange',checkUpdate);
 setInterval(checkUpdate,300000);
 checkUpdate();
 navigator.serviceWorker?.register('churches-sw.js',{scope:'churches.html'}).catch(()=>{});
+
+const inst=$('inst');let installEvt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;inst.hidden=false});
+addEventListener('appinstalled',()=>{inst.hidden=true});
+inst.onclick=async()=>{inst.hidden=true;await installEvt?.prompt();installEvt=null};
+
+async function start(){
+  const style=await getStyle(),v=store('view2');store('view2',null);
+  if(v)follow=v[3];
+  try{
+    map=new maplibregl.Map({container:'map',style,center:v?[v[0],v[1]]:[30.5234,50.4501],zoom:v?v[2]:12,bearing:v?v[4]:0,maxPitch:0,pitchWithRotate:false,touchPitch:false,attributionControl:{compact:false}});
+  }catch{bar.textContent='Браузер не смог открыть карту: в нём выключен WebGL';return}
+  bar.textContent='Определяю местоположение…';
+  map.once('style.load',()=>{
+    addLayers();
+    map.on('moveend',()=>{clearTimeout(timer);timer=setTimeout(load,500)});
+    map.on('dragstart',()=>setFollow(false));
+    map.on('rotate',()=>{north.hidden=Math.abs(map.getBearing())<1});
+    north.hidden=Math.abs(map.getBearing())<1;
+    north.onclick=()=>map.easeTo({bearing:0});
+    map.on('click',e=>{
+      const {x,y}=e.point,f=map.queryRenderedFeatures([[x-10,y-10],[x+10,y+10]],{layers:['ch']});
+      if(f.length){
+        const d=q=>e.lngLat.distanceTo(seen.get(q.properties.id).ll);
+        openCard(seen.get(f.reduce((a,b)=>d(b)<d(a)?b:a).properties.id));
+      }else if(wait)route(...wait,e.lngLat);
+      else pop?.remove();
+    });
+    btn.onclick=()=>{setFollow(true);if(me)map.easeTo({center:me,zoom:Math.max(map.getZoom(),14)});locate()};
+    locate();
+    setTimeout(()=>{if(!me&&!seen.size)load()},2500);
+  });
+}
+start();
 }
 </script>
 </body>

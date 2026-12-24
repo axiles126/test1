@@ -1,5 +1,5 @@
-const CACHE='churches-v1',PAGE='churches.html';
-const LIB=['leaflet.min.css','leaflet.min.js'].map(f=>'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'+f);
+const CACHE='churches-v2',PAGE='churches.html';
+const LIB=['css','js'].map(x=>'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.'+x);
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll([PAGE,...LIB])).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('churches-')&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
