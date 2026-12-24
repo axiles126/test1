@@ -12,6 +12,7 @@ body,.leaflet-container{font:14px/1.45 monospace;color:#ddd}
 #bar{top:10px;left:10px;right:10px;padding:9px 12px}
 #me{right:10px;bottom:34px;height:48px;padding:0 16px}
 #me.on{border-color:#4af;color:#4af}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) grayscale(.6) brightness(.85)}
 .ch{color:#ffd24a}
 .ch svg{display:block;width:26px;height:26px}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#111;color:#ddd;border:1px solid #333;border-radius:0;box-shadow:none}
@@ -26,12 +27,20 @@ body,.leaflet-container{font:14px/1.45 monospace;color:#ddd}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
-const API=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const overpass=([s,w,n,e])=>`[out:json][timeout:25][bbox:${[s,w,n,e]}];(nwr[amenity=place_of_worship][religion=christian];nwr[amenity=place_of_worship][!religion][building~"^(church|cathedral|chapel)$"];);out center tags;`;
+const postpass=([s,w,n,e])=>`SELECT osm_type,osm_id,tags,ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE tags->>'amenity'='place_of_worship' AND (tags->>'religion'='christian' OR (tags->>'religion' IS NULL AND tags->>'building' IN ('church','cathedral','chapel'))) AND geom && ST_MakeEnvelope(${[w,s,e,n]},4326)`;
+const fromOverpass=j=>j.elements.map(e=>({id:e.type[0]+e.id,lat:(e.center||e).lat,lon:(e.center||e).lon,tags:e.tags||{}}));
+const fromPostpass=j=>j.features.map(f=>({id:f.properties.osm_type.toLowerCase()+f.properties.osm_id,lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],tags:f.properties.tags||{}}));
+const API=[
+  ['https://postpass.geofabrik.de/api/interpreter',postpass,fromPostpass],
+  ['https://overpass.private.coffee/api/interpreter',overpass,fromOverpass],
+  ['https://overpass-api.de/api/interpreter',overpass,fromOverpass]
+];
 const MIN_ZOOM=12;
 const DENOM={orthodox:'православная',ukrainian_orthodox:'православная',russian_orthodox:'православная',greek_catholic:'греко-католическая',ukrainian_greek_catholic:'греко-католическая',catholic:'католическая',roman_catholic:'римо-католическая',protestant:'протестантская',baptist:'баптистская',pentecostal:'пятидесятническая',evangelical:'евангельская',lutheran:'лютеранская',seventh_day_adventist:'адвентистская',armenian_apostolic:'армянская апостольская'};
 const bar=document.getElementById('bar'),btn=document.getElementById('me');
 const map=L.map('map',{zoomControl:false}).setView([50.4501,30.5234],13);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd',attribution:'© OpenStreetMap, © CARTO'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 const icon=L.divIcon({className:'ch',iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-12],html:'<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#111" stroke="currentColor"/><path d="M13 5v16M8 10h10" stroke="currentColor" stroke-width="2.5"/></svg>'});
 const seen=new Map();
 let me=null,dot=null,ring=null,follow=true,loaded=null,ctl=null,timer=0,gpsErr='';
@@ -60,7 +69,7 @@ async function ask(url,q,signal){
     if(!r.ok)throw Error(r.status);
     const j=await r.json();
     if(j.remark&&/error/i.test(j.remark))throw Error(j.remark);
-    return j.elements;
+    return j;
   }finally{clearTimeout(t);signal.removeEventListener('abort',stop)}
 }
 async function load(){
@@ -69,19 +78,17 @@ async function load(){
   if(loaded?.contains(view)){count();return}
   ctl?.abort();
   const my=ctl=new AbortController(),area=view.pad(.4);
-  const box=[area.getSouth(),area.getWest(),area.getNorth(),area.getEast()].map(x=>x.toFixed(5)).join();
-  const q=`[out:json][timeout:25][bbox:${box}];(nwr[amenity=place_of_worship][religion=christian];nwr[amenity=place_of_worship][!religion][building~"^(church|cathedral|chapel)$"];);out center tags;`;
+  const box=[area.getSouth(),area.getWest(),area.getNorth(),area.getEast()].map(x=>+x.toFixed(5));
   bar.textContent='Ищу церкви…';
-  for(const url of API){
+  for(const [url,query,parse] of API){
     try{
-      const els=await ask(url,q,my.signal);
+      const els=parse(await ask(url,query(box),my.signal));
       if(my.signal.aborted)return;
       for(const e of els){
-        const id=e.type+e.id,p=e.center||e;
-        if(seen.has(id)||p.lat==null)continue;
-        const m=L.marker([p.lat,p.lon],{icon}).addTo(map);
-        m.bindPopup(()=>popup(e.tags||{},m.getLatLng()));
-        seen.set(id,m);
+        if(seen.has(e.id)||e.lat==null)continue;
+        const m=L.marker([e.lat,e.lon],{icon}).addTo(map);
+        m.bindPopup(()=>popup(e.tags,m.getLatLng()));
+        seen.set(e.id,m);
       }
       loaded=area;count();return;
     }catch(e){if(my.signal.aborted)return}
