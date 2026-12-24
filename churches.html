@@ -27,7 +27,8 @@ body,button,.maplibregl-map{font:700 15px/1.4 monospace;color:var(--ink)}
 .dot{width:16px;height:16px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 1px var(--blue)}
 .maplibregl-popup-content{padding:12px 34px 12px 14px;border:1px solid var(--line);border-radius:0;box-shadow:none}
 .maplibregl-popup-close-button{width:32px;height:32px;font-size:20px;color:var(--ink)}
-.go{display:flex;gap:8px;margin-top:10px}
+.go{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.go a{flex:1 0 100%;box-sizing:border-box;padding:11px 12px;background:var(--blue);color:#fff;text-align:center;text-decoration:none}
 .go button{height:44px;padding:0 12px;border-color:var(--blue);color:var(--blue)}
 </style>
 </head>
@@ -145,6 +146,10 @@ function openCard({ll,tags:t}){
     const x=document.createElement('button');x.textContent=MODES[mode].name;
     x.onclick=()=>route(ll,b.textContent,mode);go.append(x);
   }
+  const g=document.createElement('a'),name=t.name||t['name:uk']||t['name:ru'],at=ll.lat.toFixed(6)+','+ll.lng.toFixed(6);
+  g.textContent='Открыть в Google';g.target='_blank';g.rel='noopener';
+  g.href=name?`https://www.google.com/maps/search/${encodeURIComponent(name)}/@${at},18z`:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(at)}`;
+  go.append(g);
   d.append(go);
   pop?.remove();
   pop=new maplibregl.Popup({offset:16,maxWidth:'300px',closeOnClick:false,focusAfterOpen:false,padding:{top:70,bottom:90,left:10,right:10}}).setLngLat(ll).setDOMContent(d).addTo(map);
