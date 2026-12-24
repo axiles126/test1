@@ -180,6 +180,10 @@ function locate(){
   watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:10000,timeout:20000});
 }
 btn.onclick=()=>{setFollow(true);if(me)map.setView(me,Math.max(map.getZoom(),15));locate()};
+{
+  let v=null;try{v=JSON.parse(sessionStorage.getItem('view'));sessionStorage.removeItem('view')}catch{}
+  if(v){map.setView([v[0],v[1]],v[2]);follow=v[3]}
+}
 locate();
 setTimeout(()=>{if(!me&&!seen.size)load()},2500);
 
@@ -187,6 +191,22 @@ const inst=document.getElementById('inst');let installEvt=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;inst.hidden=false});
 addEventListener('appinstalled',()=>{inst.hidden=true});
 inst.onclick=async()=>{inst.hidden=true;await installEvt?.prompt();installEvt=null};
+// автообновление: новая версия на сервере -> перезагрузка с тем же видом карты
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(sessionStorage.getItem(k));sessionStorage.setItem(k,JSON.stringify(v))}catch{return null}};
+const mine=[document.currentScript.textContent,document.querySelector('style').textContent];
+async function checkUpdate(){
+  if(document.hidden||!rt.hidden)return;
+  try{
+    const res=await fetch('churches.html',{cache:'no-cache'}),fresh=await res.text();
+    if(!res.ok||!fresh.includes('</html>')||mine.every(x=>fresh.includes(x))||store('tried')===fresh||!rt.hidden)return;
+    store('tried',fresh);
+    const c=map.getCenter();store('view',[c.lat,c.lng,map.getZoom(),follow]);
+    location.reload();
+  }catch{}
+}
+document.addEventListener('visibilitychange',checkUpdate);
+setInterval(checkUpdate,300000);
+checkUpdate();
 navigator.serviceWorker?.register('churches-sw.js',{scope:'churches.html'}).catch(()=>{});
 }
 </script>
